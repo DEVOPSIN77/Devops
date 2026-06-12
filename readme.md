@@ -1332,5 +1332,3 @@ kubectl exec -i postgres-0 -n student-platform -- \
 
 *Документация создана: 12 июня 2026*
 *Версия платформы: 1.0.0*
-#   D e v o p s  
- 

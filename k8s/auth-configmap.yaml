@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth-config
+  namespace: student-platform
+data:
+  auth-config.yaml: |
+    jwt:
+      access_token_ttl: 900
+      refresh_token_ttl: 604800
+    security:
+      max_login_attempts: 5
+      lockout_duration: 900
+      max_active_sessions: 2
+      password_policy:
+        min_length: 8
+        require_numbers: true
+        require_special: true
+    rate_limits:
+      login: "5 per minute"
+      password_reset: "3 per hour"
+      api: "100 per minute per user"
+    session:
+      redis_host: "redis-service"
+      redis_port: 6379
+      redis_db: 0
+    database:
+      host: "postgres-service"
+      port: 5432
+      name: "student_platform"
+      ssl_mode: "disable"

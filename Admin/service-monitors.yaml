@@ -1,0 +1,183 @@
+# service-monitors/service-monitors.yaml
+#
+# Apply: kubectl apply -f service-monitors.yaml
+#
+# Требование: каждый Service должен иметь порт с именем "metrics"
+# и лейбл app: student-platform (или соответствующий selector ниже).
+
+---
+# ============================================================
+# API Gateway
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api-gateway-monitor
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  selector:
+    matchLabels:
+      app: api-gateway
+  namespaceSelector:
+    matchNames:
+      - student-platform
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: service
+
+---
+# ============================================================
+# Student Service
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: student-service-monitor
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  selector:
+    matchLabels:
+      app: student-service
+  namespaceSelector:
+    matchNames:
+      - student-platform
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: service
+
+---
+# ============================================================
+# Admin Service
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: admin-service-monitor
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  selector:
+    matchLabels:
+      app: admin-service
+  namespaceSelector:
+    matchNames:
+      - student-platform
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: service
+
+---
+# ============================================================
+# Generic: общий ServiceMonitor для всех сервисов платформы
+# с лейблом app: student-platform-service (альтернатива
+# заведению отдельного ServiceMonitor на каждый сервис)
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: student-platform-monitor
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  selector:
+    matchLabels:
+      monitoring: enabled
+  namespaceSelector:
+    matchNames:
+      - student-platform
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: service
+        - sourceLabels: [__meta_kubernetes_pod_label_student_id]
+          targetLabel: student_id
+        - sourceLabels: [__meta_kubernetes_pod_label_group_id]
+          targetLabel: group_id
+
+---
+# ============================================================
+# PodMonitor: для подов студенческих React-проектов
+# (автообнаружение через аннотации, без ручного добавления)
+#
+# Поды должны иметь аннотации:
+#   prometheus.io/scrape: "true"
+#   prometheus.io/port: "<port>"
+#   prometheus.io/path: "/metrics"   (опционально, default /metrics)
+# и лейблы:
+#   app: student-project
+#   student_id: <id>
+#   group_id: <group>
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: student-projects-monitor
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  selector:
+    matchLabels:
+      app: student-project
+  namespaceSelector:
+    matchNames:
+      - student-projects   # namespace, в котором живут поды студентов
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_student_id]
+          targetLabel: student_id
+        - sourceLabels: [__meta_kubernetes_pod_label_group_id]
+          targetLabel: group_id
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+
+---
+# ============================================================
+# Blackbox exporter — мониторинг внешних endpoint'ов
+# (требует установленный blackbox-exporter, см. deploy-metrics.sh)
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: platform-endpoints-probe
+  namespace: monitoring
+  labels:
+    app: student-platform
+spec:
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.monitoring.svc:9115
+  targets:
+    staticConfig:
+      static:
+        - https://platform.example.com               # замените на реальный домен
+        - https://platform.example.com/api/healthz
+        - https://platform.example.com/admin
+      labels:
+        platform: student-react-platform
+  interval: 30s

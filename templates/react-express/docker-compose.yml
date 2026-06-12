@@ -1,0 +1,70 @@
+# Shared infrastructure for student React+Express projects
+# Each project gets an isolated Express container with shared node_modules and PostgreSQL
+
+volumes:
+  shared_node_modules:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/node_modules
+      o: bind
+  postgres_data:
+
+networks:
+  student-net:
+    driver: bridge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: student-postgres
+    environment:
+      POSTGRES_USER: student
+      POSTGRES_PASSWORD: student
+      POSTGRES_DB: student_projects
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - student-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U student -d student_projects"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Template for student projects - each student gets a port-mapped container
+  # Usage: docker compose -f compose.yml up -d --scale student-project=N
+  student-project:
+    image: node:20-alpine
+    container_name: student-project-${PROJECT_ID:-template}
+    working_dir: /app
+    volumes:
+      - ./projects/${PROJECT_ID:-template}:/app
+      - shared_node_modules:/app/node_modules
+    environment:
+      - DATABASE_URL=postgres://student:student@postgres:5432/student_projects
+      - PG_SCHEMA=project_${PROJECT_ID:-template}
+      - PORT=3000
+      - NODE_ENV=production
+    ports:
+      - "${PORT:-3100}:3000"
+    networks:
+      - student-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "cd /app &&
+             if [ -f package.json ] && [ ! -d node_modules ]; then
+               npm install --prefer-offline;
+             fi &&
+             if [ -f server.js ]; then
+               node server.js;
+             elif [ -f package.json ]; then
+               npx react-scripts start;
+             else
+               echo 'No project found. Create a React project in /app/projects/${PROJECT_ID:-template}';
+               tail -f /dev/null;
+             fi"
